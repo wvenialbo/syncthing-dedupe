@@ -10,9 +10,22 @@ SHA-256) matches a single "living" file in the folder.
 
 Usage:
     python syncthing_dedupe.py /path/to/sync/folder
+    python syncthing_dedupe.py /path/to/sync/folder --dry-run
+    python syncthing_dedupe.py /path/to/sync/folder -v
 
 Changelog
 =========
+
+v2.1.0 — 2026-12-31
+    - Add --dry-run / -n: simulate without deleting anything.
+    - Add --verbose / -v: list each duplicate detected during hashing.
+    - Add progress bar with ETA during the hashing phase (TTY only;
+      does not pollute pipes or logs).
+    - Explicit phase separation: (1) sizes of living files,
+      (2) candidates from .stversions filtered by size/ambiguity,
+      (3) hashing with progress, (4) listing + confirmation + delete.
+    - Tolerate FileNotFoundError during hashing as well.
+    - Permissive confirmation prompt (y / Y / yes / YES).
 
 v2.0.0 — 2026-12-31
     - Rewrite for Python 3.13: pathlib.Path, hashlib.file_digest,
@@ -50,12 +63,68 @@ from __future__ import annotations
 import argparse
 import hashlib
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 
 MIN_FILE_SIZE_TO_DELETE = 1
 STVERSIONS_DIRNAME = ".stversions"
 
+
+# ---------------------------------------------------------------------------
+# Presentation helpers (progress + ETA)
+# ---------------------------------------------------------------------------
+
+def fmt_time(seg: float) -> str:
+    """Format a number of seconds as 'XhYYmZZs', 'YmZZs' or 'Zs'."""
+    seg = int(seg)
+    h, r = divmod(seg, 3600)
+    m, s = divmod(r, 60)
+    if h:
+        return f"{h}h{m:02d}m{s:02d}s"
+    if m:
+        return f"{m}m{s:02d}s"
+    return f"{s}s"
+
+
+def is_tty() -> bool:
+    """Return True if stdout is an interactive terminal (allows '\\r')."""
+    return sys.stdout.isatty()
+
+
+def draw_progress(actual: int, total: int, start: float, width: int = 30) -> None:
+    """
+    Draw/update a single-line progress bar with:
+      - completion percentage
+      - elapsed time
+      - estimated time of arrival (linear extrapolation from start)
+
+    Only writes if stdout is a TTY; if redirected to a file, does nothing.
+    """
+    if not is_tty():
+        return
+    elapsed = time.time() - start
+    fraction = actual / total if total else 1.0
+    eta = (elapsed / actual) * (total - actual) if actual > 0 else 0.0
+    filled = int(width * fraction)
+    bar = "█" * filled + "░" * (width - filled)
+    sys.stdout.write(
+        f"\r[{bar}] {actual:>4}/{total} ({fraction*100:5.1f}%) "
+        f"| elapsed: {fmt_time(elapsed)} | ETA: {fmt_time(eta)} "
+    )
+    sys.stdout.flush()
+
+
+def clear_line() -> None:
+    """Overwrite the current line with spaces to erase the progress bar."""
+    if is_tty():
+        sys.stdout.write("\r" + " " * 100 + "\r")
+        sys.stdout.flush()
+
+
+# ---------------------------------------------------------------------------
+# Scanning and hashing
+# ---------------------------------------------------------------------------
 
 def walk_paths(top: Path, skip_stversions: bool = False):
     """
@@ -90,11 +159,20 @@ def hash_file(path: Path) -> bytes:
         return hashlib.file_digest(f, "sha256").digest()
 
 
-def dedupe(folder: Path) -> int:
+# ---------------------------------------------------------------------------
+# Deduplication
+# ---------------------------------------------------------------------------
+
+def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
     """
     Run deduplication. Returns an exit code:
       0 = success (with or without deleted files)
       1 = error (missing .stversions, etc.)
+
+    Args:
+        folder:  Syncthing sync folder.
+        dry_run: If True, do not delete anything; only report.
+        verbose: If True, print each duplicate detected during hashing.
     """
     stversions = folder / STVERSIONS_DIRNAME
     if not stversions.is_dir():
@@ -102,16 +180,15 @@ def dedupe(folder: Path) -> int:
         print("Check that Syncthing file versioning is enabled on this device.")
         return 1
 
-    # Sizes of all "living" files (excluding .stversions)
+    # 1) Sizes of all "living" files (excluding .stversions)
     sizes_to_files: dict[int, set[Path]] = defaultdict(set)
     for fpath, size in walk_paths(folder, skip_stversions=True):
         if size >= MIN_FILE_SIZE_TO_DELETE:
             sizes_to_files[size].add(fpath)
 
-    # Find candidates to delete in .stversions
-    files_to_delete: list[tuple[Path, int, Path]] = []
-    bytes_to_delete = 0
-
+    # 2) Candidates in .stversions: filter by size and ambiguity first
+    #    (cheap), then hash (expensive).
+    candidates: list[tuple[Path, int, Path]] = []
     for fpath, size in walk_paths(stversions):
         if size < MIN_FILE_SIZE_TO_DELETE:
             continue
@@ -122,10 +199,38 @@ def dedupe(folder: Path) -> int:
             # we leave the .stversions file alone.
             continue
         (match,) = files  # unpacking: fails if len != 1, but we checked
-        if hash_file(fpath) == hash_file(match):
-            files_to_delete.append((fpath, size, match))
-            bytes_to_delete += size
+        candidates.append((fpath, size, match))
 
+    total = len(candidates)
+    if total == 0:
+        print("No duplicate files to delete!")
+        return 0
+
+    # 3) Hashing phase: this is where time is spent, so show progress + ETA.
+    start = time.time()
+    files_to_delete: list[tuple[Path, int, Path]] = []
+    bytes_to_delete = 0
+
+    for i, (fpath, size, match) in enumerate(candidates, start=1):
+        try:
+            if hash_file(fpath) == hash_file(match):
+                files_to_delete.append((fpath, size, match))
+                bytes_to_delete += size
+                if verbose:
+                    clear_line()
+                    print(f"[✓] duplicate: {fpath} (={match})")
+        except FileNotFoundError:
+            # File disappeared during hashing (Syncthing running concurrently).
+            if verbose:
+                clear_line()
+                print(f"[!] disappeared during hashing: {fpath}")
+        draw_progress(i, total, start)
+
+    draw_progress(total, total, start)
+    if is_tty():
+        sys.stdout.write("\n")
+
+    # 4) Result
     if not files_to_delete:
         print("No duplicate files to delete!")
         return 0
@@ -136,6 +241,11 @@ def dedupe(folder: Path) -> int:
     for fpath, size, match in files_to_delete:
         print(f"{size:12d} bytes: {str(fpath)[prefix_length:]} "
               f"(={str(match)[prefix_length:]})")
+
+    if dry_run:
+        print(f"\nDRY-RUN: would delete {len(files_to_delete)} files "
+              f"({bytes_to_delete} bytes). Nothing was modified.")
+        return 0
 
     prompt = (f"Delete {len(files_to_delete)} files totaling "
               f"{bytes_to_delete} bytes? [y/n]: ")
@@ -151,13 +261,17 @@ def main() -> int:
         description="Purge .stversions of duplicate files in Syncthing."
     )
     p.add_argument("folder", help="Syncthing sync folder")
+    p.add_argument("-n", "--dry-run", action="store_true",
+                   help="Simulate without deleting anything")
+    p.add_argument("-v", "--verbose", action="store_true",
+                   help="List each duplicate detected during hashing")
     args = p.parse_args()
 
     folder = Path(args.folder).expanduser().resolve()
     if not folder.is_dir():
         print(f'Folder "{folder}" does not exist or is not a directory!')
         return 1
-    return dedupe(folder)
+    return dedupe(folder, args.dry_run, args.verbose)
 
 
 if __name__ == "__main__":

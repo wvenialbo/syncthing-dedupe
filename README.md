@@ -4,7 +4,9 @@ When you move or otherwise rename files in a versioned Syncthing folder, they ge
 
 syncthing-dedupe is a quick and dirty script for purging `.stversions` of all files that actually still exist in the Syncthing folder.
 
-> **This fork** modernizes the original script for Python 3.13 and fixes a few edge cases. See [Changelog](#changelog) and [Credits](#credits).
+> **This fork** modernizes the original script for Python 3.13, fixes a
+> few edge cases, and adds `--dry-run`, `--verbose` and a progress bar
+> with ETA. See [Changelog](#changelog) and [Credits](#credits).
 
 ## Requirements
 
@@ -24,7 +26,28 @@ or, if the executable bit is preserved:
 $ ./syncthing_dedupe.py /path/to/sync/folder
 ```
 
-You will be asked for confirmation before deleting files.
+Options:
+
+| Flag | Description |
+|---|---|
+| `-n`, `--dry-run` | Simulate: show what would be deleted without deleting anything. |
+| `-v`, `--verbose` | List each duplicate detected during hashing. |
+
+Examples:
+
+```shell
+# Simulate (recommended before deleting)
+$ python syncthing_dedupe.py /storage/emulated/0/Sync --dry-run
+
+# Real run with interactive confirmation
+$ python syncthing_dedupe.py /storage/emulated/0/Sync
+
+# Real run + list each duplicate
+$ python syncthing_dedupe.py /storage/emulated/0/Sync -v
+```
+
+You will be asked for confirmation before deleting files (unless
+`--dry-run` is used).
 
 ## Deduplication strategy
 
@@ -38,6 +61,8 @@ Files with size 0 are also spared.
 
 See [`CHANGELOG.md`](CHANGELOG.md). Summary:
 
+- **v2.1.0** — `--dry-run`, `--verbose`, progress bar with ETA,
+  explicit phase separation.
 - **v2.0.0** — Python 3.13 rewrite, fixes for `skip_stversions` and
   concurrent file changes, `argparse`, type hints.
 - **v1.0.0** — Original version (pre-fork), no changelog available.

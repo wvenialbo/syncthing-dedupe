@@ -4,10 +4,24 @@ When you move or otherwise rename files in a versioned Syncthing folder, they ge
 
 syncthing-dedupe is a quick and dirty script for purging `.stversions` of all files that actually still exist in the Syncthing folder.
 
+> **This fork** modernizes the original script for Python 3.13 and fixes a few edge cases. See [Changelog](#changelog) and [Credits](#credits).
+
+## Requirements
+
+- Python **3.12+** (uses `pathlib.Path.walk()` and `hashlib.file_digest()`).
+  Tested on Python 3.13.
+- No external dependencies: stdlib only.
+
 ## Usage
 
 ```shell
-$ ./syncthing-dedupe /path/to/sync/folder
+$ python syncthing_dedupe.py /path/to/sync/folder
+```
+
+or, if the executable bit is preserved:
+
+```shell
+$ ./syncthing_dedupe.py /path/to/sync/folder
 ```
 
 You will be asked for confirmation before deleting files.
@@ -19,3 +33,29 @@ File equivalence is based on byte size and SHA-256 checksum.
 If the checksum of an `.stversions` file equals those of multiple "living" files, it's impossible to determine which (if any) of the living files is the true original. In that case, the `.stversions` file will be spared.
 
 Files with size 0 are also spared.
+
+## Changelog
+
+See [`CHANGELOG.md`](CHANGELOG.md). Summary:
+
+- **v2.0.0** — Python 3.13 rewrite, fixes for `skip_stversions` and
+  concurrent file changes, `argparse`, type hints.
+- **v1.0.0** — Original version (pre-fork), no changelog available.
+
+## Credits
+
+This fork is based on **syncthing-dedupe**:
+
+- Original repository: https://github.com/artnc/syncthing-dedupe
+- Original author: Art Chaidarun
+
+The original design (deduplication strategy, `walk_paths`, `hash_file`,
+`dedupe` structure) is theirs. Changes since v2.0.0 are the
+responsibility of this fork.
+
+## License
+
+No license was included in the original repository. This fork inherits
+that situation: **do not redistribute publicly without permission from
+the original author**. If you are the original author and want to add a
+license, please open an issue or a pull request.

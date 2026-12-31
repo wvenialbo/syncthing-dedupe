@@ -3,6 +3,22 @@
 All notable changes to this fork are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v2.1.0] — 2026-12-31
+
+### Added
+- `--dry-run` / `-n`: simulate without deleting anything.
+- `--verbose` / `-v`: list each duplicate detected during hashing.
+- Progress bar with ETA during the hashing phase (TTY only; does not
+  pollute pipes or logs).
+- Explicit phase separation: sizes of living files, candidates from
+  `.stversions` filtered by size/ambiguity, hashing with progress,
+  listing + confirmation + delete.
+- Tolerate `FileNotFoundError` during hashing.
+- Permissive confirmation prompt (`y` / `Y` / `yes` / `YES`).
+
+### Changed
+- Main loop restructured to separate phases (better ETA, clearer output).
+
 ## [v2.0.0] — 2026-12-31
 
 ### Added

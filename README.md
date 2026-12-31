@@ -84,3 +84,6 @@ No license was included in the original repository. This fork inherits
 that situation: **do not redistribute publicly without permission from
 the original author**. If you are the original author and want to add a
 license, please open an issue or a pull request.
+
+See also: [issue #1](https://github.com/artnc/syncthing-dedupe/issues/1)
+in the original repository (license question + offer to send a PR).

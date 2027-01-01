@@ -3,6 +3,17 @@
 All notable changes to this fork are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v2.1.1] — 2027-01-01
+
+### Fixed
+- When multiple living files share the same size as an `.stversions`
+  file, the script now hashes all of them and deletes the `.stversions`
+  file if the hash matches **exactly one** living file. Previously, the
+  script skipped the file without hashing whenever more than one living
+  file had the same size, even if only one of them actually matched by
+  hash. This was a discrepancy between the documented behavior (README)
+  and the implementation, inherited from the original script.
+
 ## [v2.1.0] — 2026-12-31
 
 ### Added

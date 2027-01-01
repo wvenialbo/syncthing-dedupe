@@ -4,9 +4,7 @@ When you move or otherwise rename files in a versioned Syncthing folder, they ge
 
 syncthing-dedupe is a quick and dirty script for purging `.stversions` of all files that actually still exist in the Syncthing folder.
 
-> **This fork** modernizes the original script for Python 3.13, fixes a
-> few edge cases, and adds `--dry-run`, `--verbose` and a progress bar
-> with ETA. See [Changelog](#changelog) and [Credits](#credits).
+> **This fork** modernizes the original script for Python 3.13, fixes a few edge cases, and adds `--dry-run`, `--verbose` and a progress bar with ETA. See [Changelog](#changelog) and [Credits](#credits).
 
 ## Requirements
 
@@ -28,10 +26,10 @@ $ ./syncthing_dedupe.py /path/to/sync/folder
 
 Options:
 
-| Flag | Description |
-|---|---|
+| Flag              | Description                                                     |
+| ----------------- | --------------------------------------------------------------- |
 | `-n`, `--dry-run` | Simulate: show what would be deleted without deleting anything. |
-| `-v`, `--verbose` | List each duplicate detected during hashing. |
+| `-v`, `--verbose` | List each duplicate detected during hashing.                    |
 
 Examples:
 
@@ -44,16 +42,25 @@ $ python syncthing_dedupe.py /storage/emulated/0/Sync
 
 # Real run + list each duplicate
 $ python syncthing_dedupe.py /storage/emulated/0/Sync -v
+
+# Redirect to a log file (no progress bar, summary only)
+$ python syncthing_dedupe.py /storage/emulated/0/Sync > dedupe.log 2>&1
 ```
 
-You will be asked for confirmation before deleting files (unless
-`--dry-run` is used).
+You will be asked for confirmation before deleting files (unless `--dry-run` is used).
+The progress bar is only drawn when `stdout` is a terminal (TTY). When `stdout` is redirected to a file or a pipe, the script prints only the summary, so log files stay clean.
 
 ## Deduplication strategy
 
 File equivalence is based on byte size and SHA-256 checksum.
 
-If the checksum of an `.stversions` file equals those of multiple "living" files, it's impossible to determine which (if any) of the living files is the true original. In that case, the `.stversions` file will be spared.
+For each file in `.stversions` (with size ≥ 1 byte):
+
+1. Look for "living" files (outside `.stversions`) with the same size. If there are none, the `.stversions` file is spared (it is the only copy).
+2. Otherwise, hash the `.stversions` file and compare it against all living files of the same size.
+3. If the hash matches **exactly one** living file, the `.stversions` file is deleted (it is a redundant duplicate of that living file).
+4. If the hash matches **two or more** living files, it is impossible to determine which (if any) of the living files is the true original. In that case, the `.stversions` file is spared.
+5. If the hash matches **none** of the living files, the `.stversions` file is spared (it is not a duplicate; the living file may have changed since the version was saved).
 
 Files with size 0 are also spared.
 
@@ -61,10 +68,8 @@ Files with size 0 are also spared.
 
 See [`CHANGELOG.md`](CHANGELOG.md). Summary:
 
-- **v2.1.0** — `--dry-run`, `--verbose`, progress bar with ETA,
-  explicit phase separation.
-- **v2.0.0** — Python 3.13 rewrite, fixes for `skip_stversions` and
-  concurrent file changes, `argparse`, type hints.
+- **v2.1.0** — `--dry-run`, `--verbose`, progress bar with ETA, explicit phase separation.
+- **v2.0.0** — Python 3.13 rewrite, fixes for `skip_stversions` and concurrent file changes, `argparse`, type hints.
 - **v1.0.0** — Original version (pre-fork), no changelog available.
 
 ## Credits
@@ -74,16 +79,10 @@ This fork is based on **syncthing-dedupe**:
 - Original repository: https://github.com/artnc/syncthing-dedupe
 - Original author: Art Chaidarun
 
-The original design (deduplication strategy, `walk_paths`, `hash_file`,
-`dedupe` structure) is theirs. Changes since v2.0.0 are the
-responsibility of this fork.
+The original design (deduplication strategy, `walk_paths`, `hash_file`, `dedupe` structure) is theirs. Changes since v2.0.0 are the responsibility of this fork.
 
 ## License
 
-No license was included in the original repository. This fork inherits
-that situation: **do not redistribute publicly without permission from
-the original author**. If you are the original author and want to add a
-license, please open an issue or a pull request.
+No license was included in the original repository. This fork inherits that situation: **do not redistribute publicly without permission from the original author**. If you are the original author and want to add a license, please open an issue or a pull request.
 
-See also: [issue #1](https://github.com/artnc/syncthing-dedupe/issues/1)
-in the original repository (license question + offer to send a PR).
+See also: [issue #1](https://github.com/artnc/syncthing-dedupe/issues/1) in the original repository (license question + offer to send a PR).

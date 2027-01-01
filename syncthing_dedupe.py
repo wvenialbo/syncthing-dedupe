@@ -16,6 +16,16 @@ Usage:
 Changelog
 =========
 
+v2.1.1 — 2027-01-01
+    - Fix: when multiple living files share the same size as a
+      .stversions file, hash all of them and delete the .stversions
+      file if the hash matches exactly one living file. Previously,
+      the file was spared without hashing whenever more than one
+      living file had the same size, even if only one of them
+      actually matched by hash. This was a discrepancy between the
+      documented behavior (README) and the implementation, inherited
+      from the original script.
+
 v2.1.0 — 2026-12-31
     - Add --dry-run / -n: simulate without deleting anything.
     - Add --verbose / -v: list each duplicate detected during hashing.
@@ -186,20 +196,20 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
         if size >= MIN_FILE_SIZE_TO_DELETE:
             sizes_to_files[size].add(fpath)
 
-    # 2) Candidates in .stversions: filter by size and ambiguity first
-    #    (cheap), then hash (expensive).
-    candidates: list[tuple[Path, int, Path]] = []
+    # 2) Candidates in .stversions: filter by size first (cheap).
+    #    If there is at least one living file of the same size, hash
+    #    and compare. Delete if the hash matches exactly one living
+    #    file (unambiguous duplicate). Spare if it matches zero (not a
+    #    duplicate) or two or more (ambiguous: several living files
+    #    with the same content; cannot tell which is the original).
+    candidates: list[tuple[Path, int, list[Path]]] = []
     for fpath, size in walk_paths(stversions):
         if size < MIN_FILE_SIZE_TO_DELETE:
             continue
         files = sizes_to_files.get(size)
-        if not files or len(files) != 1:
-            # No size match, or ambiguous match (several living files of
-            # the same size): we cannot tell which is the original, so
-            # we leave the .stversions file alone.
+        if not files:
             continue
-        (match,) = files  # unpacking: fails if len != 1, but we checked
-        candidates.append((fpath, size, match))
+        candidates.append((fpath, size, list(files)))
 
     total = len(candidates)
     if total == 0:
@@ -211,14 +221,18 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
     files_to_delete: list[tuple[Path, int, Path]] = []
     bytes_to_delete = 0
 
-    for i, (fpath, size, match) in enumerate(candidates, start=1):
+    for i, (fpath, size, living_files) in enumerate(candidates, start=1):
         try:
-            if hash_file(fpath) == hash_file(match):
-                files_to_delete.append((fpath, size, match))
+            h_stv = hash_file(fpath)
+            matches = [f for f in living_files if hash_file(f) == h_stv]
+            if len(matches) == 1:
+                files_to_delete.append((fpath, size, matches[0]))
                 bytes_to_delete += size
                 if verbose:
                     clear_line()
-                    print(f"[✓] duplicate: {fpath} (={match})")
+                    print(f"[✓] duplicate: {fpath} (={matches[0]})")
+            # len(matches) == 0: no duplicate, spare
+            # len(matches) > 1: ambiguous, spare
         except FileNotFoundError:
             # File disappeared during hashing (Syncthing running concurrently).
             if verbose:

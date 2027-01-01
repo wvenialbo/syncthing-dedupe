@@ -68,6 +68,7 @@ Files with size 0 are also spared.
 
 See [`CHANGELOG.md`](CHANGELOG.md). Summary:
 
+- **v2.1.1** — Fix deduplication when multiple living files share the same size (hash all of them; delete if the hash matches exactly one).
 - **v2.1.0** — `--dry-run`, `--verbose`, progress bar with ETA, explicit phase separation.
 - **v2.0.0** — Python 3.13 rewrite, fixes for `skip_stversions` and concurrent file changes, `argparse`, type hints.
 - **v1.0.0** — Original version (pre-fork), no changelog available.

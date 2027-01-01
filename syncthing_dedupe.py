@@ -16,6 +16,17 @@ Usage:
 Changelog
 =========
 
+v2.2.0 — 2027-01-01
+    - Add reporting of ambiguous duplicates: when the hash of a
+      .stversions file matches two or more living files, the
+      .stversions file is spared (as before), but the living files
+      are now listed so the user can decide whether to clean them up
+      manually.
+    - --verbose now also reports ambiguous matches during hashing
+      ("[?] ambiguous: ...").
+    - --dry-run now also reports how many ambiguous files would be
+      spared.
+
 v2.1.1 — 2027-01-01
     - Fix: when multiple living files share the same size as a
       .stversions file, hash all of them and delete the .stversions
@@ -182,7 +193,7 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
     Args:
         folder:  Syncthing sync folder.
         dry_run: If True, do not delete anything; only report.
-        verbose: If True, print each duplicate detected during hashing.
+        verbose: If True, print each duplicate and ambiguous match during hashing.
     """
     stversions = folder / STVERSIONS_DIRNAME
     if not stversions.is_dir():
@@ -199,9 +210,9 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
     # 2) Candidates in .stversions: filter by size first (cheap).
     #    If there is at least one living file of the same size, hash
     #    and compare. Delete if the hash matches exactly one living
-    #    file (unambiguous duplicate). Spare if it matches zero (not a
-    #    duplicate) or two or more (ambiguous: several living files
-    #    with the same content; cannot tell which is the original).
+    #    file (unambiguous duplicate). Spare and report if it matches
+    #    two or more (ambiguous: several living files with the same
+    #    content; the user may want to clean them up manually).
     candidates: list[tuple[Path, int, list[Path]]] = []
     for fpath, size in walk_paths(stversions):
         if size < MIN_FILE_SIZE_TO_DELETE:
@@ -219,6 +230,7 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
     # 3) Hashing phase: this is where time is spent, so show progress + ETA.
     start = time.time()
     files_to_delete: list[tuple[Path, int, Path]] = []
+    ambiguous: list[tuple[Path, int, list[Path]]] = []
     bytes_to_delete = 0
 
     for i, (fpath, size, living_files) in enumerate(candidates, start=1):
@@ -231,8 +243,14 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
                 if verbose:
                     clear_line()
                     print(f"[✓] duplicate: {fpath} (={matches[0]})")
+            elif len(matches) > 1:
+                ambiguous.append((fpath, size, matches))
+                if verbose:
+                    clear_line()
+                    print(f"[?] ambiguous: {fpath} matches {len(matches)} living files")
+                    for m in matches:
+                        print(f"      {m}")
             # len(matches) == 0: no duplicate, spare
-            # len(matches) > 1: ambiguous, spare
         except FileNotFoundError:
             # File disappeared during hashing (Syncthing running concurrently).
             if verbose:
@@ -245,28 +263,45 @@ def dedupe(folder: Path, dry_run: bool, verbose: bool) -> int:
         sys.stdout.write("\n")
 
     # 4) Result
-    if not files_to_delete:
+    if not files_to_delete and not ambiguous:
         print("No duplicate files to delete!")
         return 0
 
-    files_to_delete.sort()
-    print("Duplicate files to delete:")
     prefix_length = len(str(folder)) + 1
-    for fpath, size, match in files_to_delete:
-        print(f"{size:12d} bytes: {str(fpath)[prefix_length:]} "
-              f"(={str(match)[prefix_length:]})")
+
+    if files_to_delete:
+        files_to_delete.sort()
+        print("Duplicate files to delete:")
+        for fpath, size, match in files_to_delete:
+            print(f"{size:12d} bytes: {str(fpath)[prefix_length:]} "
+                  f"(={str(match)[prefix_length:]})")
+
+    if ambiguous:
+        print("\nAmbiguous duplicates (hash matches 2+ living files; "
+              ".stversions file spared):")
+        for fpath, size, matches in ambiguous:
+            print(f"{size:12d} bytes: {str(fpath)[prefix_length:]}")
+            for m in matches:
+                print(f"    matches: {str(m)[prefix_length:]}")
 
     if dry_run:
         print(f"\nDRY-RUN: would delete {len(files_to_delete)} files "
               f"({bytes_to_delete} bytes). Nothing was modified.")
+        if ambiguous:
+            print(f"DRY-RUN: {len(ambiguous)} ambiguous files would be "
+                  f"spared (reported above).")
         return 0
 
-    prompt = (f"Delete {len(files_to_delete)} files totaling "
-              f"{bytes_to_delete} bytes? [y/n]: ")
-    if input(prompt).strip().lower() in ("y", "yes"):
-        for fpath, _size, _match in files_to_delete:
-            fpath.unlink()
-    print("Done.")
+    if files_to_delete:
+        prompt = (f"Delete {len(files_to_delete)} files totaling "
+                  f"{bytes_to_delete} bytes? [y/n]: ")
+        if input(prompt).strip().lower() in ("y", "yes"):
+            for fpath, _size, _match in files_to_delete:
+                fpath.unlink()
+        print("Done.")
+    else:
+        print("No duplicate files to delete (only ambiguous files, "
+              "reported above).")
     return 0
 
 
@@ -278,7 +313,7 @@ def main() -> int:
     p.add_argument("-n", "--dry-run", action="store_true",
                    help="Simulate without deleting anything")
     p.add_argument("-v", "--verbose", action="store_true",
-                   help="List each duplicate detected during hashing")
+                   help="List each duplicate and ambiguous match during hashing")
     args = p.parse_args()
 
     folder = Path(args.folder).expanduser().resolve()

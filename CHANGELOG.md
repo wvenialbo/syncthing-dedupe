@@ -3,6 +3,18 @@
 All notable changes to this fork are documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [v2.2.0] — 2027-01-01
+
+### Added
+- Report ambiguous duplicates: when the hash of a `.stversions` file
+  matches two or more living files, the `.stversions` file is spared
+  (as before), but the matching living files are now listed so the
+  user can decide whether to clean them up manually.
+- `--verbose` now also reports ambiguous matches during hashing
+  (`[?] ambiguous: ...`).
+- `--dry-run` now also reports how many ambiguous files would be
+  spared.
+
 ## [v2.1.1] — 2027-01-01
 
 ### Fixed
